@@ -1,3 +1,14 @@
+phosh-weather-status-icon (0.1.1) unstable; urgency=medium
+
+  * Fix temperature always showing Fahrenheit regardless of the
+    org.gnome.GWeather4 "temperature-unit" preference. The previous code
+    resolved GWEATHER_TEMP_UNIT_DEFAULT via gweather_temperature_unit_to_real(),
+    which only considers system locale and never reads that gsettings key.
+    Now reads the preference directly and re-renders live if it changes
+    while already-fetched data is on screen.
+
+ -- Jeff <jeff@antisocialparadise.net>  Fri, 10 Jul 2026 12:37:11 -0400
+
 phosh-weather-status-icon (0.1.0) unstable; urgency=medium
 
   * Initial release.

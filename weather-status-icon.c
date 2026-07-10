@@ -25,19 +25,46 @@ struct _PhoshWeatherStatusIcon {
   GtkWidget    *temp_label;
   GClueSimple  *geoclue;
   GWeatherInfo *weather;
+  GSettings    *gweather_settings;
   guint         refresh_id;
 };
 
 G_DEFINE_TYPE (PhoshWeatherStatusIcon, phosh_weather_status_icon, PHOSH_TYPE_STATUS_ICON)
 
 
+/* gweather_temperature_unit_to_real(GWEATHER_TEMP_UNIT_DEFAULT) does *not*
+ * read the user's org.gnome.GWeather4 "temperature-unit" preference -- it
+ * resolves purely from locale (is_locale_metric() in gweather-info.c), so
+ * relying on it left the display stuck on whatever Phosh's process locale
+ * implies regardless of what the user picked in Settings/GNOME Weather.
+ * Read the actual preference ourselves instead. */
+static GWeatherTemperatureUnit
+get_preferred_temp_unit (PhoshWeatherStatusIcon *self)
+{
+  g_autofree char *value = NULL;
+
+  if (self->gweather_settings)
+    value = g_settings_get_string (self->gweather_settings, "temperature-unit");
+
+  if (g_strcmp0 (value, "kelvin") == 0)
+    return GWEATHER_TEMP_UNIT_KELVIN;
+  if (g_strcmp0 (value, "centigrade") == 0)
+    return GWEATHER_TEMP_UNIT_CENTIGRADE;
+  if (g_strcmp0 (value, "fahrenheit") == 0)
+    return GWEATHER_TEMP_UNIT_FAHRENHEIT;
+
+  /* "default"/"invalid"/schema missing: same locale fallback GWeather uses. */
+  return gweather_temperature_unit_to_real (GWEATHER_TEMP_UNIT_DEFAULT);
+}
+
+
 /* gweather_info_get_temp() returns a formatted string with a decimal
  * (e.g. "77.5 °F") and no way to ask for whole degrees, so read the raw
  * value ourselves and round it via "%.0f" instead. */
 static char *
-format_temp_int (GWeatherInfo *info)
+format_temp_int (PhoshWeatherStatusIcon *self, GWeatherInfo *info)
 {
-  GWeatherTemperatureUnit unit = gweather_temperature_unit_to_real (GWEATHER_TEMP_UNIT_DEFAULT);
+  GWeatherTemperatureUnit unit = get_preferred_temp_unit (self);
   double value;
   const char *suffix;
 
@@ -64,9 +91,8 @@ format_temp_int (GWeatherInfo *info)
 
 
 static void
-on_weather_updated (GWeatherInfo *info, gpointer user_data)
+update_display (PhoshWeatherStatusIcon *self, GWeatherInfo *info)
 {
-  PhoshWeatherStatusIcon *self = PHOSH_WEATHER_STATUS_ICON (user_data);
   const char *icon_name;
   g_autofree char *temp = NULL;
 
@@ -76,7 +102,7 @@ on_weather_updated (GWeatherInfo *info, gpointer user_data)
   }
 
   icon_name = gweather_info_get_symbolic_icon_name (info);
-  temp = format_temp_int (info);
+  temp = format_temp_int (self, info);
   if (!temp)
     temp = gweather_info_get_temp (info);
 
@@ -88,6 +114,25 @@ on_weather_updated (GWeatherInfo *info, gpointer user_data)
    * temperature has to be a real label, not just this property. */
   phosh_status_icon_set_info (PHOSH_STATUS_ICON (self), temp);
   gtk_label_set_text (GTK_LABEL (self->temp_label), temp);
+}
+
+
+static void
+on_weather_updated (GWeatherInfo *info, gpointer user_data)
+{
+  update_display (PHOSH_WEATHER_STATUS_ICON (user_data), info);
+}
+
+
+/* Re-render immediately if the user flips their unit preference while
+ * already-fetched data is on screen -- no need to refetch over the network. */
+static void
+on_temp_unit_changed (GSettings *settings, const char *key, gpointer user_data)
+{
+  PhoshWeatherStatusIcon *self = PHOSH_WEATHER_STATUS_ICON (user_data);
+
+  if (self->weather)
+    update_display (self, self->weather);
 }
 
 
@@ -215,6 +260,7 @@ phosh_weather_status_icon_dispose (GObject *object)
   g_clear_handle_id (&self->refresh_id, g_source_remove);
   g_clear_object (&self->weather);
   g_clear_object (&self->geoclue);
+  g_clear_object (&self->gweather_settings);
 
   G_OBJECT_CLASS (phosh_weather_status_icon_parent_class)->dispose (object);
 }
@@ -238,10 +284,20 @@ static void
 phosh_weather_status_icon_init (PhoshWeatherStatusIcon *self)
 {
   g_autoptr (GWeatherLocation) saved = NULL;
+  GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+  g_autoptr (GSettingsSchema) schema = NULL;
 
   gtk_widget_init_template (GTK_WIDGET (self));
 
   phosh_status_icon_set_icon_name (PHOSH_STATUS_ICON (self), "weather-severe-alert-symbolic");
+
+  if (source)
+    schema = g_settings_schema_source_lookup (source, "org.gnome.GWeather4", TRUE);
+  if (schema) {
+    self->gweather_settings = g_settings_new ("org.gnome.GWeather4");
+    g_signal_connect_object (self->gweather_settings, "changed::temperature-unit",
+                              G_CALLBACK (on_temp_unit_changed), self, 0);
+  }
 
   saved = get_saved_location ();
   if (saved) {
