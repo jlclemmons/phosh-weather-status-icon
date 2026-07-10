@@ -1,4 +1,14 @@
 builddir/
 build/
+obj-*/
 *.so
 *.o
+
+# dpkg-buildpackage artifacts
+debian/.debhelper/
+debian/*.debhelper.log
+debian/*.substvars
+debian/debhelper-build-stamp
+debian/files
+debian/phosh-weather-status-icon/
+debian/*.deb

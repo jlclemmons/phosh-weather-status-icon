@@ -1,0 +1,29 @@
+Source: phosh-weather-status-icon
+Section: gnome
+Priority: optional
+Maintainer: Jeff <jeff@antisocialparadise.net>
+Build-Depends: debhelper-compat (= 13),
+               meson,
+               ninja-build,
+               pkg-config,
+               libgtk-3-dev (>= 3.22),
+               libglib2.0-dev (>= 2.68),
+               libphosh-0.45-dev,
+               libgweather-4-dev,
+               libgeoclue-2-dev
+Standards-Version: 4.6.2
+Homepage: https://git.antisocialparadise.net/jeff/phosh-weather-status-icon
+Rules-Requires-Root: no
+
+Package: phosh-weather-status-icon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Weather status icon plugin for Phosh
+ Shows current weather conditions and temperature as a symbolic status
+ icon in the Phosh top bar, using GeoClue for location and libgweather
+ for conditions -- the same stack GNOME Weather itself uses, rather
+ than talking to a weather API directly.
+ .
+ Falls back to the location already configured in GNOME Weather for an
+ instant reading while GeoClue resolves a live GPS/WiFi fix in the
+ background and supersedes it once available.
